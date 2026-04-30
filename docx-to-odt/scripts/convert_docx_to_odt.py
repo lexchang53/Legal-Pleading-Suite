@@ -1118,21 +1118,14 @@ def _enforce_line_numbering_outside_xml(odt_path: Path):
             for item in zin.infolist():
                 data = zin.read(item.filename)
 
-                if item.filename in ["styles.xml", "content.xml"]:
+                if item.filename == "styles.xml":
+                    found_styles = True
                     text = data.decode("utf-8", errors="replace")
-                    # 修正懸尾標點符號
-                    orig_text = text
-                    text = re.sub(r'style:punctuation-wrap="hanging"', 'style:punctuation-wrap="simple"', text)
-                    text = re.sub(r'style:hanging-punctuation="true"', 'style:hanging-punctuation="false"', text)
-                    if text != orig_text:
-                        changed = True
 
-                    if item.filename == "styles.xml":
-                        found_styles = True
-                        if _has_outside_line_numbering(text):
-                            verified = True
-                        else:
-                            if re.search(r"<text:linenumbering-configuration\b", text, flags=re.IGNORECASE):
+                    if _has_outside_line_numbering(text):
+                        verified = True
+                    else:
+                        if re.search(r"<text:linenumbering-configuration\b", text, flags=re.IGNORECASE):
                             new_text = re.sub(
                                 r"<text:linenumbering-configuration\b[^>]*?/?>",
                                 lambda m: _normalize_line_numbering_tag(m.group(0)),
@@ -1154,9 +1147,8 @@ def _enforce_line_numbering_outside_xml(odt_path: Path):
                             if not inserted:
                                 raise RuntimeError("styles.xml 中找不到可插入行編號設定的位置")
 
-                            verified = _has_outside_line_numbering(text)
-                    
-                    data = text.encode("utf-8")
+                        verified = _has_outside_line_numbering(text)
+                        data = text.encode("utf-8")
 
                 zout.writestr(item, data)
 
