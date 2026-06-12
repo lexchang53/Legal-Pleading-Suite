@@ -1,6 +1,6 @@
 ---
 name: draft-pleading-const
-description: 憲法法庭裁判及法規範憲法審查聲請書撰寫技能。負責將對話中討論好的違憲論點素材，嚴格套入 09 版 Markdown 骨架，並產出精美排版的 Word 檔。
+description: 憲法法庭裁判及法規範憲法審查聲請書撰寫技能。負責將對話中討論好的違憲論點素材，嚴格套入 Markdown 骨架，並產出精美排版的 Word 檔。
 ---
 
 ## 核心定位與工作流
@@ -12,12 +12,24 @@ description: 憲法法庭裁判及法規範憲法審查聲請書撰寫技能。�
 **步驟二：請求確認**
 請將產出的 Markdown 草稿展示給使用者，並詢問是否同意。
 
-**步驟三：編譯 Word 檔**
-在使用者同意後，請**務必**執行終端機指令以編譯 Word 檔：
+**步驟三：編譯 Word 與 ODT 檔**
+在使用者同意後，請使用本技能內建的 `scripts/build_const_pleading.py` 包裝腳本完成編譯與後處理：
 ```bash
-python "C:/Users/<使用者名稱>/.gemini/config/skills/draft-pleading/scripts/build_pleading.py" "草稿的絕對路徑" --template "C:/Users/<使用者名稱>/.gemini/config/skills/draft-pleading/assets/pleading-tmpl.docx"
+python "<draft-pleading-const>/scripts/build_const_pleading.py" "草稿的絕對路徑"
 ```
-（請注意：雖然這是憲法聲請書，但底層排版引擎與樣板皆共用於 `draft-pleading` 技能中，請勿更改路徑）
+其中 `<draft-pleading-const>` 是本技能資料夾的實際路徑。不要在 `SKILL.md` 中寫入特定使用者的絕對路徑；包裝腳本會依照自己的位置，自動尋找同層的 `draft-pleading` 與 `docx-to-odt` 技能。
+
+可選參數：
+```bash
+python "<draft-pleading-const>/scripts/build_const_pleading.py" "草稿的絕對路徑" --docx "輸出.docx" --odt "輸出.odt"
+```
+
+（請注意：包裝腳本內部會依序執行三個不可省略的步驟：第一步為底層排版引擎，第二步為憲法書狀專屬 DOCX 後處理，第三步為 DOCX→ODT 轉檔與 ODT 後處理。不要再另外執行 `fix_odt_outline.py`，避免二次覆寫 `docx-to-odt` 已完成的大綱與清單修復。）
+
+**ODT 排版穩定性規則**
+- 區塊標題（如 `聲請審查客體`、`應受判決事項之聲明`、`主要爭點`、`聲請理由`、`壹、...`、`貳、...`）由 `postprocess_const_pleading.py` 套用 `書狀_區塊標題` 樣式處理。
+- 不要用刪除 DOCX XML 節點（例如移除 `w:ind`）的方式修正區塊標題縮排；這會破壞 LibreOffice 判斷多層清單與編號重設的依據。
+- ODT 的通用層級大綱、懸尾標點與行號 outside，交由 `docx-to-odt/scripts/convert_docx_to_odt.py` 統一處理。
 
 ---
 
@@ -39,8 +51,6 @@ python "C:/Users/<使用者名稱>/.gemini/config/skills/draft-pleading/scripts/
 聲請人 [姓名]　身分證明文件字號：[字號]
 　　住：[地址]
 　　電話：[電話]
-　　送達代收人：[姓名]
-　　送達處所：[地址]
 
 代表人 [姓名]　身分證明文件字號：[字號]
 　　住：[地址]
