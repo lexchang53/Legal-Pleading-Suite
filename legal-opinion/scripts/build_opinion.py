@@ -17,7 +17,8 @@ from docx import Document
 from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_LINE_SPACING
 from docx.oxml.ns import qn
 from docx.oxml import OxmlElement
-from docx.shared import Twips, Pt
+from docx.shared import Twips, Pt, RGBColor
+from docx.enum.style import WD_STYLE_TYPE
 from lxml import etree
 
 # 確保 stdout 使用 UTF-8
@@ -59,6 +60,54 @@ SIGNATURE_PATTERN = re.compile(r'^撰寫人\s*[：:]\s*(.*)')
 
 BOLD_PATTERN = re.compile(r'\*\*(.+?)\*\*')
 
+# 交互參照：Markdown 中寫 [[三、(七)4.]]（目標標題之完整編號），
+# 產出時轉為 Word REF 欄位（\r 相對編號、\h 超連結），並套用「交互參照連結」字元樣式。
+XREF_PATTERN = re.compile(r'\[\[([^\[\]]+?)\]\]')
+XREF_STYLE = '交互參照連結'
+XREF_COLOR = RGBColor(0x05, 0x63, 0xC1)
+CN_DIGITS = '零一二三四五六七八九'
+
+def to_cn_num(n):
+    """1~99 轉為中文數字（與範本 taiwaneseCountingThousand 一致）。"""
+    if n < 10:
+        return CN_DIGITS[n]
+    tens, ones = divmod(n, 10)
+    head = '' if tens == 1 else CN_DIGITS[tens]
+    return head + '十' + (CN_DIGITS[ones] if ones else '')
+
+def label_part(level, n):
+    if level == 0:
+        return to_cn_num(n) + '、'
+    if level == 1:
+        return '(' + to_cn_num(n) + ')'
+    if level == 2:
+        return f'{n}.'
+    return f'({n})'
+
+XREF_TOKEN = re.compile(r'([一二三四五六七八九十]+、)|([\(（][一二三四五六七八九十]+[\)）])|(\d+\.?)|([\(（]\d+[\)）])')
+
+def parse_xref_target(text):
+    """將「三、(七)4.」拆成 ('三、','(七)','4.') 之標準化元組。"""
+    t = re.sub(r'\s+', '', text).replace('（', '(').replace('）', ')')
+    parts = []
+    pos = 0
+    for m in XREF_TOKEN.finditer(t):
+        if m.start() != pos:
+            return None
+        tok = m.group(0)
+        parts.append(tok + '.' if tok.isdigit() else tok)
+        pos = m.end()
+    if pos != len(t) or not parts:
+        return None
+    return tuple(parts)
+
+def relative_label(target, source):
+    """仿 Word REF \\r：省略與參照所在位置相同之上層編號，至少保留最末一層。"""
+    k = 0
+    while k < len(target) - 1 and k < len(source) and target[k] == source[k]:
+        k += 1
+    return ''.join(target[k:])
+
 # ==============================================================================
 # 區塊資料模型
 # ==============================================================================
@@ -72,6 +121,9 @@ class Block:
         self.is_date = is_date
         self.is_attachment = is_attachment
         self.is_subject = is_subject
+        self.path = None               # 本段若為大綱標題，其完整編號元組
+        self.context = ()              # 本段所在位置之大綱編號元組
+        self.bookmark = None           # 被交互參照時之書籤名稱
 
 # ==============================================================================
 # 日期公元換算
@@ -228,6 +280,8 @@ def parse_markdown(path):
     
     blocks = []
     in_front_matter = False
+    counters = [0, 0, 0, 0]
+    current_path = ()
     
     for line in lines:
         line = line.strip()
@@ -296,7 +350,14 @@ def parse_markdown(path):
             m = pattern.match(line)
             if m:
                 # 這裡要將前綴拿掉，利用 Word 自動編號
-                blocks.append(Block(style, m.group(2).strip(), ilvl=ilvl, needs_num=True))
+                b = Block(style, m.group(2).strip(), ilvl=ilvl, needs_num=True)
+                counters[ilvl] += 1
+                for k in range(ilvl + 1, 4):
+                    counters[k] = 0
+                current_path = tuple(label_part(k, counters[k]) for k in range(ilvl + 1))
+                b.path = current_path
+                b.context = current_path
+                blocks.append(b)
                 matched = True
                 break
         if matched: 
@@ -305,7 +366,91 @@ def parse_markdown(path):
         # 4. 預設 法律書函_預設
         blocks.append(Block('法律書函_預設', line))
         
+    # 非標題段落之位置脈絡＝前一個標題
+    ctx = ()
+    for b in blocks:
+        if b.path is not None:
+            ctx = b.path
+        else:
+            b.context = ctx
     return blocks
+
+def resolve_xrefs(blocks):
+    """為被參照之標題配置書籤；回傳無法對應之參照清單。"""
+    by_path = {b.path: b for b in blocks if b.path is not None}
+    missing = []
+    seq = 0
+    for b in blocks:
+        for m in XREF_PATTERN.finditer(b.text):
+            target = parse_xref_target(m.group(1))
+            tb = by_path.get(target) if target else None
+            if tb is None:
+                missing.append(m.group(0))
+                continue
+            if tb.bookmark is None:
+                seq += 1
+                tb.bookmark = f'_Ref9{seq:08d}'
+    return by_path, missing
+
+def ensure_xref_style(doc):
+    names = [s.name for s in doc.styles]
+    if XREF_STYLE in names:
+        return
+    st = doc.styles.add_style(XREF_STYLE, WD_STYLE_TYPE.CHARACTER)
+    st.font.color.rgb = XREF_COLOR
+    st.font.underline = True
+
+def _xref_run(p, sid):
+    """建立套用交互參照字元樣式之 run（LibreOffice 匯入時以欄位起始 run 之格式為準，故每個 run 都要套）。"""
+    r = OxmlElement('w:r')
+    rpr = OxmlElement('w:rPr')
+    rs = OxmlElement('w:rStyle')
+    rs.set(qn('w:val'), sid)
+    rpr.append(rs)
+    r.append(rpr)
+    p._element.append(r)
+    return r
+
+def _add_fld_char(p, kind, sid):
+    r = _xref_run(p, sid)
+    fc = OxmlElement('w:fldChar')
+    fc.set(qn('w:fldCharType'), kind)
+    r.append(fc)
+
+def add_xref_field(p, bookmark, display):
+    """插入 { REF bookmark \\r \\h }，整個欄位套用交互參照樣式（藍色加底線）。"""
+    sid = p.part.styles[XREF_STYLE].style_id
+    _add_fld_char(p, 'begin', sid)
+    r = _xref_run(p, sid)
+    it = OxmlElement('w:instrText')
+    it.set('{http://www.w3.org/XML/1998/namespace}space', 'preserve')
+    it.text = f' REF {bookmark} \\r \\h '
+    r.append(it)
+    _add_fld_char(p, 'separate', sid)
+    r = _xref_run(p, sid)
+    t = OxmlElement('w:t')
+    t.set('{http://www.w3.org/XML/1998/namespace}space', 'preserve')
+    t.text = display
+    r.append(t)
+    _add_fld_char(p, 'end', sid)
+
+def add_text_runs(p, text):
+    parts = []
+    last = 0
+    for m in BOLD_PATTERN.finditer(text):
+        if m.start() > last:
+            parts.append((text[last:m.start()], False))
+        parts.append((m.group(1), True))
+        last = m.end()
+    if last < len(text):
+        parts.append((text[last:], False))
+    for t_part, is_bold in (parts if parts else [(text, False)]):
+        run = p.add_run(t_part)
+        if is_bold:
+            run.bold = True
+
+_BM_ID = [9000]
+XREF_INDEX = {}
 
 def write_block(doc, block, num_id, subject_overrides=None):
     # 檢查 style 是否在模板中，不存在則回退至 Normal
@@ -317,21 +462,30 @@ def write_block(doc, block, num_id, subject_overrides=None):
     p = doc.add_paragraph(style=style_name)
     text = block.text
     
-    # 處理字元粗體樣式
-    parts = []
+    # 處理字元粗體樣式與交互參照
     last = 0
-    for m in BOLD_PATTERN.finditer(text):
-        if m.start() > last: 
-            parts.append((text[last:m.start()], False))
-        parts.append((m.group(1), True))
+    for m in XREF_PATTERN.finditer(text):
+        if m.start() > last:
+            add_text_runs(p, text[last:m.start()])
+        target = parse_xref_target(m.group(1))
+        tb = XREF_INDEX.get(target)
+        add_xref_field(p, tb.bookmark, relative_label(target, block.context))
         last = m.end()
-    if last < len(text): 
-        parts.append((text[last:], False))
-    
-    for t_part, is_bold in (parts if parts else [(text, False)]):
-        run = p.add_run(t_part)
-        if is_bold: 
-            run.bold = True
+    if last < len(text) or last == 0:
+        add_text_runs(p, text[last:])
+
+    # 被參照之標題：書籤放在段落末端（前後皆無文字）。
+    # docx-to-odt 轉檔會移除所有書籤（連同其後之文字），故不可包住段落文字；
+    # 轉成 ODT 後由 run.py 之 restore_xref_bookmarks() 補回書籤。
+    if block.bookmark:
+        _BM_ID[0] += 1
+        bs = OxmlElement('w:bookmarkStart')
+        bs.set(qn('w:id'), str(_BM_ID[0]))
+        bs.set(qn('w:name'), block.bookmark)
+        p._element.append(bs)
+        be = OxmlElement('w:bookmarkEnd')
+        be.set(qn('w:id'), str(_BM_ID[0]))
+        p._element.append(be)
             
     # 特殊處理日期：靠右
     if block.is_date:
@@ -388,6 +542,12 @@ def main():
     
     # 2. 解析 Markdown
     blocks = parse_markdown(args.draft)
+    by_path, missing = resolve_xrefs(blocks)
+    if missing:
+        print('[ERROR] 下列交互參照找不到對應之標題：' + '、'.join(missing), file=sys.stderr)
+        sys.exit(2)
+    XREF_INDEX.update(by_path)
+    ensure_xref_style(doc)
     
     # 3. 寫入
     curr_num_id = anchor_num_id
