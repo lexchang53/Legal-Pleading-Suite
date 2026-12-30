@@ -274,28 +274,64 @@ def apply_body_indent(p, ilvl):
 # 解析與寫入
 # ==============================================================================
 
-def parse_markdown(path):
-    with open(path, 'r', encoding='utf-8') as f:
-        lines = f.readlines()
+# 分隔線（---、***、___）：只作草稿分段用，不排入輸出，也不影響其後內容
+RULE_PATTERN = re.compile(r'^(?:-(?:\s*-){2,}|\*(?:\s*\*){2,}|_\s*_\s*_)$')
+YAML_LINE_PATTERN = re.compile(r'^(?:#.*|-\s.*|[\w-]+:(?:\s.*)?)$')
+OPINION_LINE_PATTERNS = (DATE_PATTERN, RECEIVER_PATTERN, SUBJECT_PATTERN, EXPLANATION_PATTERN,
+                         ATTACHMENT_HEADER_PATTERN, SIGNATURE_PATTERN)
+
+def read_draft_lines(path):
+    """讀取草稿，略過檔首 YAML front matter、分隔線與空行，回傳應排入輸出的各行。
+
+    只有檔案開頭以 --- 包住、且每行都是「鍵: 值」形式的區塊才算 front matter；
+    其餘 --- 一律視為分隔線，其後內容照常排入。
+    """
+    with open(path, 'r', encoding='utf-8-sig') as f:
+        lines = [l.strip() for l in f]
+    start = next((i for i, l in enumerate(lines) if l), None)
+    if start is not None and lines[start] == '---' and '---' in lines[start + 1:]:
+        end = lines.index('---', start + 1)
+        inner = [l for l in lines[start + 1:end] if l]
+        if inner and any(re.match(r'^[\w-]+:', l) for l in inner) and all(
+                YAML_LINE_PATTERN.match(l) and not l.startswith(('# ', '## '))
+                and not any(p.match(l) for p in OPINION_LINE_PATTERNS) for l in inner):
+            lines = lines[end + 1:]
+    return [l for l in lines if l and not RULE_PATTERN.match(l)]
+
+def find_missing_lines(lines, doc):
+    """依序核對草稿每一行是否都已寫入文件；回傳遺漏的行。"""
+    norm = lambda t: re.sub(r'\s+', '', t.replace('**', ''))
+    paras = [norm(p.text) for p in doc.paragraphs]
+    pos, missing = 0, []
+    for line in lines:
+        text = line
+        m_date = DATE_PATTERN.match(line)
+        if m_date:
+            text = convert_to_ad_date(m_date.group(1))
+        elif line.startswith(('# ', '## ')):
+            text = line.split(' ', 1)[1]
+        elif not ATTACHMENT_ITEM_PATTERN.match(line):
+            for pattern, _, _ in LEVEL_PATTERNS:
+                m = pattern.match(line)
+                if m:
+                    text = m.group(2)
+                    break
+        # 交互參照的顯示文字由程式產生，核對時只比對其前後文字
+        regex = re.compile('.+?'.join(re.escape(norm(t)) for t in re.split(r'\[\[[^\[\]]+?\]\]', text)))
+        hit = next((k for k in range(pos, len(paras)) if regex.fullmatch(paras[k])), None)
+        if hit is None:
+            missing.append(line)
+        else:
+            pos = hit + 1
+    return missing
+
+def parse_markdown(lines):
     
     blocks = []
-    in_front_matter = False
     counters = [0, 0, 0, 0]
     current_path = ()
     
     for line in lines:
-        line = line.strip()
-        
-        # 處理 YAML Front Matter 區塊
-        if line == '---':
-            in_front_matter = not in_front_matter
-            continue
-        if in_front_matter:
-            continue
-            
-        if not line: 
-            continue
-        
         # 1. 標題 Heading 1 & 2
         if line.startswith('# '):
             text = line[2:].strip()
@@ -541,7 +577,11 @@ def main():
     setup_page_rules(doc)
     
     # 2. 解析 Markdown
-    blocks = parse_markdown(args.draft)
+    lines = read_draft_lines(args.draft)
+    if not lines:
+        print('[ERROR] 草稿沒有可排版的內容，未產生檔案。', file=sys.stderr)
+        sys.exit(1)
+    blocks = parse_markdown(lines)
     by_path, missing = resolve_xrefs(blocks)
     if missing:
         print('[ERROR] 下列交互參照找不到對應之標題：' + '、'.join(missing), file=sys.stderr)
@@ -590,6 +630,12 @@ def main():
             last_ilvl = None
         
     out = args.output or (os.path.splitext(args.draft)[0] + "_output.docx")
+    lost = find_missing_lines(lines, doc)
+    if lost:
+        print(f'[ERROR] 有 {len(lost)} 行內容未排入輸出，未產生檔案：', file=sys.stderr)
+        for l in lost[:5]:
+            print('  - ' + l[:60], file=sys.stderr)
+        sys.exit(1)
     doc.save(out)
     print(f"成功產出 Word 檔: {out}")
 
