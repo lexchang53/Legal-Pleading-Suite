@@ -1,5 +1,6 @@
 import sys
 import os
+import re
 import argparse
 import shutil
 import tempfile
@@ -68,14 +69,12 @@ TARGET_STYLES = [
 # ==============================================================================
 
 def has_bold_marker(text):
-    import re
     return bool(re.search(r'\*\*|__', text))
 
 def split_bold_runs(text):
     """
     將帶有 **粗體** 標記的字串切分為 (text, is_bold) tuple 列表。
     """
-    import re
     parts = re.split(r'(\*\*|__)', text)
     runs = []
     in_bold = False
@@ -139,7 +138,8 @@ def check_template(template_path):
 
 
 def write_table(doc, table_block):
-    table = doc.add_table(rows=1 + len(table_block.rows), cols=3)
+    n_cols = max([3, len(table_block.headers)] + [len(r) for r in table_block.rows])
+    table = doc.add_table(rows=1 + len(table_block.rows), cols=n_cols)
     table.autofit = False
     table.allow_autofit = False
     
@@ -149,7 +149,8 @@ def write_table(doc, table_block):
         tblLayout.set(qn('w:type'), 'fixed')
         tblPr[0].append(tblLayout)
 
-    widths = [Cm(2.3), Cm(11.5), Cm(2.2)]
+    # 三欄為書狀慣用寬度；超過三欄時平均分配，不得捨棄第四欄以後的內容
+    widths = [Cm(2.3), Cm(11.5), Cm(2.2)] if n_cols == 3 else [Cm(16 / n_cols)] * n_cols
     for i, col in enumerate(table.columns):
         col.width = widths[i]
         
@@ -226,6 +227,32 @@ def write_table(doc, table_block):
 # ==============================================================================
 # 主程式
 # ==============================================================================
+
+def _plain(text):
+    """去除粗體標記與空白，供比對文字是否相同。"""
+    return re.sub(r'\*\*|__|\s', '', text)
+
+
+def find_missing_blocks(doc, blocks):
+    """依序比對草稿內文與輸出內容，回傳沒有排入輸出的段落文字。"""
+    output = _plain(''.join(t.text or '' for t in doc.element.body.iter(qn('w:t'))))
+    missing, pos = [], 0
+    for block in blocks:
+        if isinstance(block, TableBlock):
+            texts = [c for row in [block.headers, *block.rows] for c in row]
+        else:
+            texts = [block.text]
+        for text in texts:
+            key = _plain(text)
+            if not key:
+                continue
+            found = output.find(key, pos)
+            if found < 0:
+                missing.append(text.strip())
+            else:
+                pos = found + len(key)
+    return missing
+
 
 def main():
     parser = argparse.ArgumentParser(description='draft-pleading 書狀排版工具')
@@ -323,7 +350,6 @@ def main():
     para_count = 0
     last_heading_ilvl = None  
 
-    import re
     cjk_num_pat = re.compile(r'^[壹貳參肆伍陸柒捌玖拾]+[、]')
     current_major_heading = None
 
@@ -333,23 +359,23 @@ def main():
     )
     current_section = '聲明' if has_declaration else None
 
-    skip_header_blocks = True
+    body_blocks = blocks[md_headers['body_start']:]
+    if not body_blocks:
+        print("[FAIL] 草稿沒有可排版的內文，未產生檔案。請確認草稿內容是否完整。")
+        sys.exit(1)
+    if not md_headers['has_intro']:
+        print("[WARN] 草稿沒有「為就……事：」開頭句，已從第一個標題或編號段落起視為內文，請確認狀首是否正確。")
 
     in_signature_block = False
 
     _need_l2_reset = False
     _last_l1_num_id = current_num_id  
 
-    for block in blocks:
+    for block in body_blocks:
         if getattr(block, 'style', '') == 'TABLE' or isinstance(block, TableBlock):
             write_table(doc, block)
             para_count += 1
             last_heading_ilvl = None
-            continue
-
-        if skip_header_blocks:
-            if ('為就' in block.text or '聲請' in block.text) and re.search(r'事[：:]\s*$', block.text):
-                skip_header_blocks = False
             continue
 
         if block.style == '書狀_謹狀':
@@ -465,6 +491,13 @@ def main():
     enable_line_numbering(doc)
     
     disable_hanging_punctuation(doc)
+
+    missing = find_missing_blocks(doc, body_blocks)
+    if missing:
+        print(f"[FAIL] 有 {len(missing)} 段內文未排入輸出，未產生檔案：")
+        for text in missing[:10]:
+            print(f"        {text[:60]}")
+        sys.exit(1)
 
     if args.fmt == 'odt':
         temp_dir = tempfile.mkdtemp(prefix='draft-pleading-')

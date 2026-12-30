@@ -86,7 +86,7 @@ def restore_xref_bookmarks(docx_path, odt_path):
     return done, missing
 
 def _replace_with_retry(src, dst, tries=20, wait=0.5):
-    """Windows 上剛寫好的檔案常被 雲端同步、防毒或索引程式短暫鎖住，取代失敗時稍候重試；
+    """Windows 上剛寫好的檔案常被雲端同步、防毒或索引程式短暫鎖住，取代失敗時稍候重試；
     仍不能改名時，改以覆寫內容方式寫回。"""
     import time, shutil
     last = None

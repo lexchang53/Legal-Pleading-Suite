@@ -76,7 +76,7 @@
 
 | 模組目錄 | 類型 | 說明 |
 |---|---|---|
-| [`legal-research/`](legal-research/) | **核心研究** | 法律問題研究專用引擎。以爭點為單位展開多輪攻防推演，語義觸發裁判檢索，將結論固化為 `strategy_memo.md`。 |
+| [`legal-research/`](legal-research/) | **核心研究** | 法律問題研究專用（尚未要寫書狀時使用）。先盤點卷證，再逐爭點討論、按需檢索裁判，將決定記錄於 `strategy_memo.md`。 |
 | [`twlegalrag-search`](https://github.com/lexchang53/twlegalrag-search) | **法源檢索（外部依賴，必要）** | 臺灣法院裁判、107 個機關行政函釋與現行法條之語義檢索、效力查驗與引用防偽。**已獨立為單一 repo**，`legal-research` 以其為核心依賴，請另行安裝。 |
 | [`taiwan-legal-db`](https://github.com/lawchat-oss/mcp-taiwan-legal-db) | **官方補充檢索（外部 MCP，選配）** | 即時查詢司法院、全國法規資料庫與各機關官網之關鍵字檢索與調卷工具。`legal-research` 以其補查 `twlegalrag` 未涵蓋之資料，不取代語義檢索與引用驗收。 |
 | [`draft-pleading/`](draft-pleading/) | **書狀排版** | 訴訟書狀核心格式化引擎。讀取研究成果，依 CRAC 論證格式生成 Markdown 草稿，並以專屬引擎產出 Word 或 ODT 檔；另可將 ODT／DOCX 書狀轉回 Markdown。 |
@@ -233,7 +233,7 @@
 
 本專案將嚴謹的法律撰稿規則與排版邏輯抽離至各模組獨立文件，若您想深入瞭解內部運作準則，請參考：
 - **`draft-pleading/references/`**：包含草稿撰寫規則（`phase5-draft-rules.md`）、撰寫計畫要求（`phase3-writing-plan.md`）、研究紀律（`research-discipline.md`）、爭點整理狀操作手冊（`phase-c-issue-pleading.md`）與第三審書狀攻防（`pleading-third-instance.md`）。
-- **`legal-research/references/`**：包含法律見解深度驗證準則（`verify-rules.md`）。
+- **`legal-research/references/`**：包含法律見解深度驗證準則（`verify-rules.md`）與檢索工具分工（`source-routing.md`）。
 - **`pleading-table/references/`**：包含 JSON 資料規格（`json-schema.md`）、樣式規則（`template-rules.md`）與證據清單規則（`evidence-list-rules.md`）。
 - **`examples/`**：保留兩份階段性產出示例（[`撰寫計畫.md`](examples/撰寫計畫.md) 與 [`訴訟策略備忘錄.md`](examples/訴訟策略備忘錄.md)）。
 
@@ -267,7 +267,7 @@
 原告在113年1月1日借給被告50萬元，約定113年12月31日清償，利息年息10%，原告並於同日匯款至被告指定之銀行帳戶，有借據為憑。被告未曾給付利息，也不返還本金。原告於114年11月1日寄發存證信函催告後，被告仍未清償。請分析本案法律問題並擬定訴訟攻防策略。
 ```
 
-1. **生長式爭點地圖**：AI 梳理事實後拆解爭點，標記 `[待討論]`、`[討論中]`、`[已定案]`。
+1. **開案盤點與爭點拆解**：AI 先列出全部卷證、建立證據編號對照，再拆解實體與程序爭點。
 2. **多輪攻防與實務檢索**：律師與 AI 逐一聚焦爭點進行辯論，按需調用 `twlegalrag-search` 進行正反雙向裁判檢索；若已安裝 `taiwan-legal-db`，另補查歷審、行為時法與立法理由、判解及訴願決定等資料。
 3. **結論即時固化**：律師拍板確認後，AI 自動將結論、裁判字號與攻防要點寫入 `strategy_memo.md`。
 

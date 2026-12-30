@@ -228,7 +228,7 @@ description: "訴訟書狀格式化與排版技能。接收使用者在對話中
 
 | 檔案 | 用途 |
 |---|---|
-| `references/research-discipline.md` | **研究紀律（共用）**：開案盤點、事實來源標記、AI 產出不作事實或法源、判決案情類比與同字號文書、編號對照表。`legal-opinion`、`draft-pleading-const` 亦讀取本檔 |
+| `references/research-discipline.md` | **研究紀律（共用）**：開案盤點、事實來源標記、AI 產出不作事實或法源、判決案情類比與同字號文書、編號對照表。`legal-opinion`、`draft-pleading-const`、`legal-research`（及選用的 `closing-brief`）亦讀取本檔 |
 | `references/phase3-writing-plan.md` | 撰寫計畫的完整要求（含起訴狀三件套） |
 | `references/phase5-draft-rules.md` | 草稿撰寫的核心原則與格式規範（含黃金範例、證人詰問引證、完整格式細則） |
 | `references/phase-c-issue-pleading.md` | 爭點整理狀的完整自洽操作手冊（含爭點整理表專項強化規則） |
@@ -247,7 +247,7 @@ description: "訴訟書狀格式化與排版技能。接收使用者在對話中
 
 | Skill | 用途 |
 |---|---|
-| `legal-research` | 上游法律問題研究與法源檢索。讀取其產出的 `strategy_memo.md` 作為書狀核心素材；其中的事實仍須依 `research-discipline.md` ② 核對出處 |
+| `legal-research` | 上游法律問題研究（不寫書狀時使用）。工作目錄有其產出的 `strategy_memo.md` 時，作為書狀素材讀取；其中的事實仍須依 `research-discipline.md` ② 核對出處 |
 | `twlegalrag-search` | 若使用者在書狀撰寫過程中臨時需要精確查證個別裁判字號，可直接調用 |
 | `pdf` / `docx` | 讀取既有書狀或訴訟資料 |
 | `pleading-proofread` | （選用，不在本套件內）若已安裝，交付前自我校對改用其檢查清單；律師交來已寫好的書狀要校對時，由該技能主導 |

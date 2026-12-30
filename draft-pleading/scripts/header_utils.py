@@ -407,10 +407,28 @@ def extract_header(docx_path):
 # 從 Markdown blocks 萃取狀首資訊
 # ─────────────────────────────────────────────────────────────────────────────
 
+# 狀首不會出現的段落樣式
+# 書狀_簽章不在清單：狀首裡的「訴訟代理人：」被 parse_markdown 解析為書狀_簽章，但它仍是狀首行
+_BODY_STYLES = {
+    'TABLE', '書狀_區塊標題', '通用_層級1', '通用_層級2', '通用_層級3', '通用_層級4',
+    '書狀_清單', '書狀_謹狀', '書狀_狀尾日期',
+    '書狀_證據編號', '書狀_證據編號10', '書狀_被上證據編號', '書狀_被上證據編號10',
+}
+_BODY_TEXT = re.compile(r'^(?:[壹貳參肆伍陸柒捌玖拾]+、|證據或文件清單：|附件：|.*公鑒$)')
+
+
+def _is_body_block(block):
+    """此段落是否必屬內文（而非狀首）。"""
+    if getattr(block, 'style', '') in _BODY_STYLES or not hasattr(block, 'text'):
+        return True
+    return bool(_BODY_TEXT.match(re.sub(r'[*_\s\u3000]', '', block.text)))
+
+
 def extract_md_header_info(md_blocks):
     """
     從 parse_markdown 得到的 blocks 萃取狀首區間的所有段落資訊。
-    收集範圍：從第一個 block 直到「為就...事：」行（含）。
+    收集範圍：從第一個 block 直到「為就...事：」行（含）；沒有該行時，到第一個內文段落之前。
+    其後的第一個 block 索引存於 body_start，由排版主程式接續寫入，兩邊共用同一分界，不致漏段。
     回傳的 header_lines 包含：
       - 書狀_標題（書狀名稱）
       - 書狀_狀首日期
@@ -427,6 +445,8 @@ def extract_md_header_info(md_blocks):
         'value_of_claim': None,
         'for_matter': None,
         'header_lines': [],   # 完整收集稿首區間所有行
+        'body_start': 0,      # 內文第一個 block 的索引；排版主程式由此開始寫內文
+        'has_intro': False,   # 是否找到「為就...事：」開頭句
     }
 
     for b in md_blocks:
@@ -434,11 +454,12 @@ def extract_md_header_info(md_blocks):
             info['closing_date'] = b.text.strip()
             break
 
-    in_header = True
-
-    for b in md_blocks:
-        if not in_header:
+    for idx, b in enumerate(md_blocks):
+        # 遇到內文段落（標題、層級、表格、狀尾等）代表已離開狀首；草稿沒有「為就...事：」時也以此分界
+        if _is_body_block(b):
+            info['body_start'] = idx
             break
+        info['body_start'] = idx + 1
 
         text = b.text
         t = text.strip()
@@ -449,18 +470,8 @@ def extract_md_header_info(md_blocks):
             if not info['for_matter']:
                 info['for_matter'] = t
             info['header_lines'].append({'style': '書狀_預設', 'text': text})
-            in_header = False
-            continue
-
-        # 遇到層級段落（正文段落）代表已離開狀首區間
-        # 書狀_簽章/書狀_法院不在清單：狀首裡的「訴訟代理人：」被 parse_markdown 解析為書狀_簽章，
-        # 但它仍是狀首行，需要繼續收集
-        if b.style in ('通用_層級1', '通用_層級2', '通用_層級3',
-                       '通用_層級4', 'SEMANTIC_HEADING', '書狀_謹狀',
-                       '書狀_證據編號', '書狀_證據編號10',
-                       '書狀_被上證據編號', '書狀_被上證據編號10'):
-            in_header = False
-            continue
+            info['has_intro'] = True
+            break
 
         # 收集狀首資訊
         # raw_line: 優先用 b.raw_text（保留全形空白縮排），否則用 b.text
