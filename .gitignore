@@ -1,0 +1,34 @@
+# 1. 先忽略所有資料夾
+/*
+
+# 2. 用 ! 開頭來「允許」您自己研發的技能資料夾
+!draft-pleading/
+!pleading-table/
+!docx-to-odt/
+!outline-docx/
+!legal-architecture/
+!legal-opinion/
+!draft-pleading-const/
+!legal-research/
+!twlegalrag-search/
+!pdf-watermark-remover/
+!contract-reviewer/
+!examples/
+
+# 3. 允許根目錄文檔
+!.gitignore
+!*.md
+!LICENSE*
+
+# 4. 排除特定內部目錄
+*/.agents/
+
+# 5. 全域排除暫存檔與敏感金鑰
+**/__pycache__/
+*.py[cod]
+**/.env
+**/.env.*
+**/test-prompts.json
+**/.pleading_preferences.json
+**/_backup*/
+**/.DS_Store
